@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chrome Dino Game</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    <div id="ui-overlay">
+      <div id="start-screen">
+        <h1>Press SPACE to Start</h1>
+      </div>
+      <div id="game-over-screen" style="display: none;">
+        <h1>G A M E O V E R</h1>
+        <p>Score: <span id="final-score">0</span></p>
+        <button id="restart-btn">Try Again</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="dino.js"></script>
+</body>
+
+</html>
