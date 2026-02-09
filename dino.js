@@ -1,4 +1,4 @@
-// Chrome Dino Game - Exact Replica
+// Chrome Dino Game - Enhanced Edition
 // Added Error Handling to debug "not starting" issues
 window.addEventListener('error', (e) => {
     console.error(e.error);
@@ -12,15 +12,71 @@ const ctx = canvas.getContext('2d');
 canvas.width = window.innerWidth;
 canvas.height = window.innerHeight;
 
+// Sound System (using Web Audio API)
+const sounds = {
+    jump: createSound(200, 0.1, 'sine'),
+    collect: createSound(440, 0.15, 'square'),
+    gameOver: createSound(100, 0.3, 'sawtooth'),
+    milestone: createSound(660, 0.2, 'triangle')
+};
+
+function createSound(frequency, duration, type = 'sine') {
+    return () => {
+        try {
+            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+
+            oscillator.frequency.value = frequency;
+            oscillator.type = type;
+
+            gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
+
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + duration);
+        } catch (e) {
+            console.log('Sound disabled:', e);
+        }
+    };
+}
+
+// Helper function for rounded rectangles
+function roundRect(ctx, x, y, width, height, radius) {
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + width - radius, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+    ctx.lineTo(x + width, y + height - radius);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+    ctx.lineTo(x + radius, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+    ctx.fill();
+}
+
 // Load sprites
 const sprites = {
     dino: new Image(),
     cactusSmall: new Image(),
-    cactusLarge: new Image()
+    cactusLarge: new Image(),
+    ronaldFrames: [
+        new Image(),
+        new Image(),
+        new Image()
+    ]
 };
 sprites.dino.src = './assets/dino.png';
 sprites.cactusSmall.src = './assets/cactus-small.png';
 sprites.cactusLarge.src = './assets/cactus-large.png';
+sprites.ronaldFrames[0].src = './ronald_frame1.png';
+sprites.ronaldFrames[1].src = './ronald_frame2.png';
+sprites.ronaldFrames[2].src = './ronald_frame3.png';
 
 // Game Constants
 const GROUND_HEIGHT = 12;
@@ -43,10 +99,16 @@ const CLOUD_HEIGHT = 14;
 // Game State Variables
 let gameRunning = false;
 let gameOver = false;
+let gamePaused = false;
 let score = 0;
 let highScore = parseInt(localStorage.getItem('geicoRunHighScore')) || 0;
 let speed = INITIAL_SPEED;
 let frameCount = 0;
+let lastMilestone = 0;
+
+// Visual Effects
+let screenShakeAmount = 0;
+let particles = [];
 
 // Entity Containers (Declared at top to avoid TDZ issues)
 const obstacles = [];
@@ -96,26 +158,43 @@ class Billboard {
     }
 
     draw() {
-        // Billboard pole (clipped at ground level)
-        ctx.fillStyle = '#2a2a2a';
+        // Shadow under billboard
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+        ctx.beginPath();
+        ctx.ellipse(this.x + this.w / 2, GROUND_Y + 5, 30, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Billboard pole with metallic gradient (clipped at ground level)
         const poleWidth = 8;
         const poleStartY = this.y + this.h;
         const maxPoleHeight = GROUND_Y - poleStartY; // Don't go below ground
         const actualPoleHeight = Math.min(this.poleH, maxPoleHeight);
         if (actualPoleHeight > 0) {
-            ctx.fillRect(this.x + this.w / 2 - poleWidth / 2, poleStartY, poleWidth, actualPoleHeight);
+            const poleGradient = ctx.createLinearGradient(this.x + this.w / 2 - poleWidth / 2, poleStartY, this.x + this.w / 2 + poleWidth / 2, poleStartY);
+            poleGradient.addColorStop(0, '#1a1a1a');
+            poleGradient.addColorStop(0.5, '#3a3a3a');
+            poleGradient.addColorStop(1, '#1a1a1a');
+            ctx.fillStyle = poleGradient;
+            roundRect(ctx, this.x + this.w / 2 - poleWidth / 2, poleStartY, poleWidth, actualPoleHeight, 2);
         }
 
-        // Frame
+        // Frame with shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.fillRect(this.x + 2, this.y + 2, this.w + 6, this.h + 6);
         ctx.fillStyle = '#1a1a1a';
-        ctx.fillRect(this.x - 3, this.y - 3, this.w + 6, this.h + 6);
+        roundRect(ctx, this.x - 3, this.y - 3, this.w + 6, this.h + 6, 8);
 
-        // Background (White)
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(this.x, this.y, this.w, this.h);
+        // Background with subtle gradient
+        const bgGradient = ctx.createLinearGradient(this.x, this.y, this.x, this.y + this.h);
+        bgGradient.addColorStop(0, '#FFFFFF');
+        bgGradient.addColorStop(1, '#F5F5F5');
+        ctx.fillStyle = bgGradient;
+        roundRect(ctx, this.x, this.y, this.w, this.h, 6);
 
         // --- LEFT SIDE: Brand & Text ---
-        // Golden Arches Logo using Bezier Curves
+        // Golden Arches Logo with glow
+        ctx.shadowColor = '#FFC72C';
+        ctx.shadowBlur = 8;
         ctx.fillStyle = '#FFC72C';
         const logoX = this.x + 30;
         const logoY = this.y + 35; // Bottom anchor of logo
@@ -136,6 +215,7 @@ class Billboard {
         ctx.bezierCurveTo(logoX + 20 * scale, logoY - 45 * scale, logoX + 5 * scale, logoY - 45 * scale, logoX + 10 * scale, logoY);
         ctx.closePath();
         ctx.fill();
+        ctx.shadowBlur = 0;
 
         // Text
         ctx.fillStyle = '#000000';
@@ -286,9 +366,10 @@ const dino = {
     animFrame: 0,
 
     jump() {
-        if (!this.jumping && gameRunning) {
+        if (!this.jumping && gameRunning && !gamePaused) {
             this.velocityY = JUMP_SPEED;
             this.jumping = true;
+            sounds.jump();
         }
     },
 
@@ -307,44 +388,78 @@ const dino = {
     },
 
     draw() {
+        // Track animation frame
         if (this.grounded) this.animFrame++;
-        const legOffset = this.grounded ? (Math.floor(this.animFrame / 5) % 2) * 4 : 0;
 
-        ctx.fillStyle = '#FFC72C'; // Legs
-        ctx.fillRect(this.x + 24, this.y + 72 + legOffset, 12, 22);
-        ctx.fillRect(this.x + 46, this.y + 72 - legOffset, 12, 22);
-        ctx.fillStyle = '#DA291C'; // Stripes
-        ctx.fillRect(this.x + 24, this.y + 80 + legOffset, 12, 4);
-        ctx.fillRect(this.x + 46, this.y + 80 - legOffset, 12, 4);
+        // Determine which animation frame to use (cycle through 3 frames)
+        const frameIndex = Math.floor(this.animFrame / 8) % 3;
+        const currentSprite = sprites.ronaldFrames[frameIndex];
 
-        ctx.fillStyle = '#DA291C'; // Body
-        ctx.fillRect(this.x + 20, this.y + 40, 48, 32);
-        ctx.fillStyle = '#ffffff'; // White stripes
-        ctx.fillRect(this.x + 20, this.y + 48, 48, 6);
-        ctx.fillRect(this.x + 20, this.y + 60, 48, 6);
+        // Use the animated sprites if they're loaded
+        if (currentSprite && currentSprite.complete && currentSprite.naturalHeight !== 0) {
+            const spriteWidth = 88;
+            const spriteHeight = 98;
 
-        ctx.fillStyle = '#DA291C'; // Arms
-        ctx.fillRect(this.x + 12, this.y + 44, 8, 20);
-        ctx.fillRect(this.x + 68, this.y + 44, 8, 20);
+            // Create a temporary canvas to remove white background
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = currentSprite.width;
+            tempCanvas.height = currentSprite.height;
+            const tempCtx = tempCanvas.getContext('2d');
 
-        ctx.fillStyle = '#ffffff'; // Collar
-        ctx.fillRect(this.x + 32, this.y + 32, 24, 8);
-        ctx.fillStyle = '#FFE5CC'; // Face
-        ctx.fillRect(this.x + 28, this.y + 12, 32, 24);
-        ctx.fillStyle = '#DA291C'; // Hair
-        ctx.fillRect(this.x + 28, this.y + 4, 32, 8);
-        ctx.fillRect(this.x + 24, this.y + 12, 4, 16);
-        ctx.fillRect(this.x + 60, this.y + 12, 4, 16);
+            // Draw the sprite
+            tempCtx.drawImage(currentSprite, 0, 0);
 
-        ctx.fillStyle = '#000000'; // Eyes
-        ctx.fillRect(this.x + 36, this.y + 20, 4, 4);
-        ctx.fillRect(this.x + 48, this.y + 20, 4, 4);
-        ctx.fillStyle = '#DA291C'; // Smile
-        ctx.fillRect(this.x + 34, this.y + 28, 20, 4);
+            // Get and modify pixel data to remove white background
+            const imageData = tempCtx.getImageData(0, 0, tempCanvas.width, tempCanvas.height);
+            const data = imageData.data;
 
-        ctx.fillStyle = '#FFC72C'; // Shoes
-        ctx.fillRect(this.x + 20, this.y + 90 + legOffset, 16, 4);
-        ctx.fillRect(this.x + 42, this.y + 90 - legOffset, 16, 4);
+            for (let i = 0; i < data.length; i += 4) {
+                // If pixel is very light (white or light gray), make transparent
+                if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) {
+                    data[i + 3] = 0;
+                }
+            }
+
+            tempCtx.putImageData(imageData, 0, 0);
+
+            // Draw processed sprite to main canvas
+            ctx.drawImage(tempCanvas, this.x, this.y, spriteWidth, spriteHeight);
+        } else {
+            // Fallback rendering
+            const legOffset = (Math.floor(this.animFrame / 5) % 2) * 4;
+            ctx.fillStyle = '#FFC107';
+            roundRect(ctx, this.x + 22, this.y + 92 + legOffset, 18, 6, 3);
+            roundRect(ctx, this.x + 44, this.y + 92 - legOffset, 18, 6, 3);
+            ctx.fillStyle = '#FFD54F';
+            roundRect(ctx, this.x + 24, this.y + 72 + legOffset, 14, 22, 4);
+            roundRect(ctx, this.x + 46, this.y + 72 - legOffset, 14, 22, 4);
+            ctx.fillStyle = '#DA291C';
+            roundRect(ctx, this.x + 24, this.y + 79 + legOffset, 14, 5, 2);
+            roundRect(ctx, this.x + 46, this.y + 79 - legOffset, 14, 5, 2);
+            roundRect(ctx, this.x + 20, this.y + 40, 48, 32, 6);
+            ctx.fillStyle = '#ffffff';
+            roundRect(ctx, this.x + 20, this.y + 48, 48, 7, 2);
+            roundRect(ctx, this.x + 20, this.y + 60, 48, 7, 2);
+            ctx.fillStyle = '#DA291C';
+            roundRect(ctx, this.x + 10, this.y + 44, 10, 22, 4);
+            roundRect(ctx, this.x + 68, this.y + 44, 10, 22, 4);
+            ctx.fillStyle = '#ffffff';
+            roundRect(ctx, this.x + 8, this.y + 62, 10, 8, 3);
+            roundRect(ctx, this.x + 70, this.y + 62, 10, 8, 3);
+            roundRect(ctx, this.x + 30, this.y + 34, 28, 8, 3);
+            ctx.fillStyle = '#FFCC99';
+            roundRect(ctx, this.x + 26, this.y + 10, 36, 28, 8);
+            ctx.fillStyle = '#DA291C';
+            roundRect(ctx, this.x + 26, this.y + 2, 36, 10, 5);
+            roundRect(ctx, this.x + 22, this.y + 10, 6, 18, 3);
+            roundRect(ctx, this.x + 60, this.y + 10, 6, 18, 3);
+            ctx.fillStyle = '#000000';
+            roundRect(ctx, this.x + 34, this.y + 18, 6, 6, 2);
+            roundRect(ctx, this.x + 48, this.y + 18, 6, 6, 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(this.x + 36, this.y + 19, 3, 3);
+            ctx.fillRect(this.x + 50, this.y + 19, 3, 3);
+        }
     }
 };
 
@@ -373,6 +488,45 @@ function checkBurgerCollection(burger) {
         ronaldBox.y + ronaldBox.height > burger.y;
 }
 
+// Particle class for visual effects
+class Particle {
+    constructor(x, y, color) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 6;
+        this.vy = (Math.random() - 0.5) * 6 - 3;
+        this.life = 1.0;
+        this.color = color;
+        this.size = Math.random() * 4 + 2;
+    }
+
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.vy += 0.3; // gravity
+        this.life -= 0.03;
+    }
+
+    draw() {
+        ctx.save();
+        ctx.globalAlpha = this.life;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        ctx.restore();
+    }
+}
+
+
+function createParticles(x, y, color, count = 10) {
+    for (let i = 0; i < count; i++) {
+        particles.push(new Particle(x, y, color));
+    }
+}
+
+function screenShake(amount = 10) {
+    screenShakeAmount = amount;
+}
+
 // --- update & draw functions ---
 
 function updateObstacles() {
@@ -387,24 +541,64 @@ function updateObstacles() {
 }
 
 function drawObstacles() {
-    ctx.fillStyle = '#535353';
     obstacles.forEach(obs => {
-        // Draw cactus logic
+        // Shadow under cactus
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+        ctx.beginPath();
+        ctx.ellipse(obs.x + obs.width / 2, obs.y + obs.height + 5, obs.width * 0.4, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Green gradient for cactus
+        const cactusGradient = ctx.createLinearGradient(obs.x, obs.y, obs.x + 20, obs.y);
+        cactusGradient.addColorStop(0, '#2d5016');
+        cactusGradient.addColorStop(0.5, '#4a7c2c');
+        cactusGradient.addColorStop(1, '#3d6624');
+        ctx.fillStyle = cactusGradient;
+
+        // Draw cactus based on size
         if (obs.width === 50) {
-            ctx.fillRect(obs.x, obs.y + 10, 16, obs.height - 10);
-            ctx.fillRect(obs.x - 8, obs.y + 36, 8, 20);
-            ctx.fillRect(obs.x + 16, obs.y + 44, 8, 16);
+            // Small cactus
+            roundRect(ctx, obs.x, obs.y + 10, 16, obs.height - 10, 3);
+            roundRect(ctx, obs.x - 8, obs.y + 36, 8, 20, 2);
+            roundRect(ctx, obs.x + 16, obs.y + 44, 8, 16, 2);
+
+            // Add spikes
+            ctx.fillStyle = '#5a9c3c';
+            for (let i = 0; i < 6; i++) {
+                ctx.fillRect(obs.x - 2, obs.y + 15 + i * 12, 3, 2);
+                ctx.fillRect(obs.x + 15, obs.y + 15 + i * 12, 3, 2);
+            }
         } else if (obs.width === 100) {
-            ctx.fillRect(obs.x, obs.y + 10, 20, obs.height - 10);
-            ctx.fillRect(obs.x + 40, obs.y + 24, 20, obs.height - 24);
-            ctx.fillRect(obs.x - 8, obs.y + 36, 8, 20);
-            ctx.fillRect(obs.x + 60, obs.y + 50, 8, 16);
+            // Medium cactus
+            roundRect(ctx, obs.x, obs.y + 10, 20, obs.height - 10, 4);
+            roundRect(ctx, obs.x + 40, obs.y + 24, 20, obs.height - 24, 4);
+            roundRect(ctx, obs.x - 8, obs.y + 36, 8, 20, 2);
+            roundRect(ctx, obs.x + 60, obs.y + 50, 8, 16, 2);
+
+            // Add spikes
+            ctx.fillStyle = '#5a9c3c';
+            for (let i = 0; i < 8; i++) {
+                ctx.fillRect(obs.x - 2, obs.y + 15 + i * 10, 3, 2);
+                ctx.fillRect(obs.x + 19, obs.y + 15 + i * 10, 3, 2);
+            }
         } else {
-            ctx.fillRect(obs.x, obs.y + 10, 20, obs.height - 10);
-            ctx.fillRect(obs.x + 40, obs.y + 24, 20, obs.height - 24);
-            ctx.fillRect(obs.x + 80, obs.y + 36, 20, obs.height - 36);
-            ctx.fillRect(obs.x - 8, obs.y + 36, 8, 20);
-            ctx.fillRect(obs.x + 100, obs.y + 56, 8, 16);
+            // Large cactus
+            roundRect(ctx, obs.x, obs.y + 10, 20, obs.height - 10, 4);
+            roundRect(ctx, obs.x + 40, obs.y + 24, 20, obs.height - 24, 4);
+            roundRect(ctx, obs.x + 80, obs.y + 36, 20, obs.height - 36, 4);
+            roundRect(ctx, obs.x - 8, obs.y + 36, 8, 20, 2);
+            roundRect(ctx, obs.x + 100, obs.y + 56, 8, 16, 2);
+
+            // Add spikes
+            ctx.fillStyle = '#5a9c3c';
+            for (let i = 0; i < 8; i++) {
+                ctx.fillRect(obs.x - 2, obs.y + 15 + i * 10, 3, 2);
+                ctx.fillRect(obs.x + 19, obs.y + 15 + i * 10, 3, 2);
+                if (i < 6) {
+                    ctx.fillRect(obs.x + 38, obs.y + 28 + i * 10, 3, 2);
+                    ctx.fillRect(obs.x + 59, obs.y + 28 + i * 10, 3, 2);
+                }
+            }
         }
     });
 }
@@ -439,9 +633,20 @@ function updateBurgers() {
         burgers[i].update();
         if (checkBurgerCollection(burgers[i])) {
             score += 2;
+            sounds.collect();
+            createParticles(burgers[i].x + burgers[i].width / 2, burgers[i].y + burgers[i].height / 2, '#FFC72C', 15);
             burgers.splice(i, 1);
         } else if (burgers[i].markedForDeletion) {
             burgers.splice(i, 1);
+        }
+    }
+}
+
+function updateParticles() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].update();
+        if (particles[i].life <= 0) {
+            particles.splice(i, 1);
         }
     }
 }
@@ -463,16 +668,25 @@ function drawBirds() {
 }
 
 function drawGround() {
-    ctx.strokeStyle = '#535353';
-    ctx.lineWidth = 2;
+    // Ground line with gradient
+    const lineGradient = ctx.createLinearGradient(0, GROUND_Y, 0, GROUND_Y + 10);
+    lineGradient.addColorStop(0, '#535353');
+    lineGradient.addColorStop(1, '#3a3a3a');
+    ctx.strokeStyle = lineGradient;
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(0, GROUND_Y);
     ctx.lineTo(canvas.width, GROUND_Y);
     ctx.stroke();
 
-    ctx.fillStyle = '#535353';
+    // Moving ground texture
     for (let i = 0; i < canvas.width; i += 20) {
         const offset = (frameCount * speed / 2) % 20;
+        const groundGradient = ctx.createLinearGradient(i - offset, GROUND_Y + 2, i - offset + 10, GROUND_Y + 2);
+        groundGradient.addColorStop(0, '#535353');
+        groundGradient.addColorStop(0.5, '#6a6a6a');
+        groundGradient.addColorStop(1, '#535353');
+        ctx.fillStyle = groundGradient;
         ctx.fillRect(i - offset, GROUND_Y + 2, 10, 2);
     }
 }
@@ -527,8 +741,37 @@ function gameLoop() {
     try {
         if (!gameRunning) return;
 
-        // Clear
-        ctx.fillStyle = '#f7f7f7';
+        if (gamePaused) {
+            // Draw pause screen
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 48px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('PAUSED', canvas.width / 2, canvas.height / 2);
+            ctx.font = '24px Arial';
+            ctx.fillText('Press ESC or P to resume', canvas.width / 2, canvas.height / 2 + 50);
+            requestAnimationFrame(gameLoop);
+            return;
+        }
+
+        // Screen shake effect
+        if (screenShakeAmount > 0) {
+            ctx.save();
+            ctx.translate(
+                (Math.random() - 0.5) * screenShakeAmount,
+                (Math.random() - 0.5) * screenShakeAmount
+            );
+            screenShakeAmount *= 0.9;
+            if (screenShakeAmount < 0.5) screenShakeAmount = 0;
+        }
+
+        // Gradient sky background
+        const skyGradient = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+        skyGradient.addColorStop(0, '#87CEEB');
+        skyGradient.addColorStop(0.7, '#B0D9F5');
+        skyGradient.addColorStop(1, '#E8F4F8');
+        ctx.fillStyle = skyGradient;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         // Update
@@ -538,6 +781,7 @@ function gameLoop() {
         updateObstacles();
         updateBurgers();
         updateBirds();
+        updateParticles();
 
         // Collision
         if (checkCollision()) {
@@ -552,12 +796,25 @@ function gameLoop() {
         drawObstacles();
         drawBurgers();
         drawBirds();
+        particles.forEach(p => p.draw());
         dino.draw();
         drawScore();
 
-        // Difficult
+        // Restore after screen shake
+        if (screenShakeAmount > 0) {
+            ctx.restore();
+        }
+
+        // Difficulty & Milestones
         if (speed < MAX_SPEED) speed += ACCELERATION;
         score += 0.1;
+
+        // Milestone sounds
+        if (Math.floor(score) % 100 === 0 && Math.floor(score) !== lastMilestone && Math.floor(score) > 0) {
+            lastMilestone = Math.floor(score);
+            sounds.milestone();
+        }
+
         frameCount++;
 
         requestAnimationFrame(gameLoop);
@@ -571,9 +828,12 @@ function gameLoop() {
 function startGame() {
     gameRunning = true;
     gameOver = false;
+    gamePaused = false;
     score = 0;
     speed = INITIAL_SPEED;
     frameCount = 0;
+    lastMilestone = 0;
+    screenShakeAmount = 0;
 
     // Reset arrays
     obstacles.length = 0;
@@ -581,6 +841,7 @@ function startGame() {
     billboards.length = 0;
     burgers.length = 0;
     birds.length = 0;
+    particles.length = 0;
 
     dino.y = GROUND_Y - DINO_HEIGHT;
     dino.velocityY = 0;
@@ -598,6 +859,9 @@ function startGame() {
 function endGame() {
     gameRunning = false;
     gameOver = true;
+    sounds.gameOver();
+    screenShake(20);
+
     if (score > highScore) {
         highScore = score;
         localStorage.setItem('geicoRunHighScore', Math.floor(highScore));
@@ -615,7 +879,13 @@ document.addEventListener('keydown', (e) => {
         // If "Start Screen" is visible or Game Over
         if (!gameRunning && !gameOver) startGame();
         else if (gameOver) startGame(); // Allow restart from game over with space
-        else if (gameRunning) dino.jump();
+        else if (gameRunning && !gamePaused) dino.jump();
+    }
+
+    // Pause functionality
+    if ((e.code === 'Escape' || e.code === 'KeyP') && gameRunning && !gameOver) {
+        e.preventDefault();
+        gamePaused = !gamePaused;
     }
 });
 
@@ -627,7 +897,10 @@ window.addEventListener('resize', () => {
     canvas.height = window.innerHeight;
 });
 
-// Init
+// Init - Update high score display
+const highScoreEl = document.getElementById('high-score');
+if (highScoreEl) highScoreEl.textContent = Math.floor(highScore);
+
 ctx.fillStyle = '#535353';
 ctx.font = '30px monospace';
 ctx.textAlign = 'center';

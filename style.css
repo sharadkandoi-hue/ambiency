@@ -8,7 +8,7 @@ body {
     width: 100vw;
     height: 100vh;
     overflow: hidden;
-    font-family: 'Arial', sans-serif;
+    font-family: 'Segoe UI', 'Arial', sans-serif;
     background: #f7f7f7;
 }
 
@@ -37,38 +37,98 @@ body {
 
 #start-screen,
 #game-over-screen {
-    background: white;
-    border: 2px solid #535353;
-    padding: 40px 60px;
-    border-radius: 8px;
+    background: linear-gradient(135deg, #ffffff 0%, #f0f0f0 100%);
+    border: 3px solid #DA291C;
+    padding: 50px 80px;
+    border-radius: 20px;
     pointer-events: all;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    animation: fadeIn 0.5s ease-out;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: scale(0.9);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes pulse {
+
+    0%,
+    100% {
+        transform: scale(1);
+    }
+
+    50% {
+        transform: scale(1.05);
+    }
 }
 
 #start-screen h1,
 #game-over-screen h1 {
-    font-size: 2.5em;
-    color: #535353;
-    margin-bottom: 20px;
-    letter-spacing: 5px;
+    font-size: 3em;
+    background: linear-gradient(135deg, #DA291C 0%, #FFC72C 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    margin-bottom: 25px;
+    letter-spacing: 8px;
+    font-weight: 900;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
+    animation: pulse 2s ease-in-out infinite;
+}
+
+#start-screen p {
+    font-size: 1.2em;
+    color: #666;
+    margin-top: 15px;
 }
 
 #game-over-screen p {
-    font-size: 1.5em;
-    color: #535353;
-    margin-bottom: 20px;
+    font-size: 1.8em;
+    color: #333;
+    margin: 20px 0;
+    font-weight: 600;
+}
+
+#final-score {
+    color: #DA291C;
+    font-size: 1.3em;
+    font-weight: 900;
 }
 
 #restart-btn {
-    background: #4CAF50;
-    color: white;
+    background: linear-gradient(135deg, #FFC72C 0%, #FFB000 100%);
+    color: #333;
     border: none;
-    padding: 15px 30px;
-    font-size: 1.2em;
-    border-radius: 5px;
+    padding: 18px 40px;
+    font-size: 1.3em;
+    font-weight: 700;
+    border-radius: 50px;
     cursor: pointer;
-    transition: background 0.3s;
+    transition: all 0.3s ease;
+    box-shadow: 0 8px 20px rgba(255, 199, 44, 0.4);
+    text-transform: uppercase;
+    letter-spacing: 2px;
 }
 
 #restart-btn:hover {
-    background: #45a049;
+    transform: translateY(-3px);
+    box-shadow: 0 12px 30px rgba(255, 199, 44, 0.6);
+    background: linear-gradient(135deg, #FFD45C 0%, #FFC72C 100%);
+}
+
+#restart-btn:active {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 15px rgba(255, 199, 44, 0.4);
+}
+
+.hidden {
+    display: none !important;
 }
